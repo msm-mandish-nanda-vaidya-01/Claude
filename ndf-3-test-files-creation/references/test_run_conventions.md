@@ -339,10 +339,4 @@ These describe how the pipeline search behaves, so the Test Scenarios doc can st
 
 ## 19. Test Environment URLs (DEV)
 
-| | URL |
-|---|---|
-| FE, MJP | `https://cross-dev.misumi-ec.com/ja` |
-| FE, KOR | `https://cross-dev.misumi-ec.com/ko` |
-| BE | `https://cross-be.misumi-ec.com/dev/new-search/` |
-
-The FE locale is only defined for `ja` and `ko`. For a `USA` run, ask the user for the FE URL.
+Moved to `system_overview.md` §3 (FE/BE/admin dashboard URLs).

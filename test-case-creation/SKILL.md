@@ -15,6 +15,10 @@ This skill needs three things from the user before generating test cases. Do not
 2. **Test scenarios** — the list of scenario types the user wants covered (e.g. IF-AND, IF-OR, Rule-AND, reverse-implication, regression), or confirmation to use the default scenario set in Step 3 below.
 3. **Ticket description** — the Jira ticket number and description, including rule logic, icons/params involved, domain/environment, and subsidiary code.
 
+The outputs of the `ndf-3-test-files-creation` skill count as inputs 1 and 2: its Input CSV is the input sheet, and its Test Scenarios doc is the test scenarios list (see `references/system_overview.md` §4).
+
+Read `references/system_overview.md` before writing any rows. It describes the admin dashboard pipelines, the FE APIs (`part-number`, `default-replacements`, `custom-replacements`), the preconditions, and the test environment URLs.
+
 If the user provides a ticket description but no input sheet, ask them to upload it rather than fabricating sample part numbers. If they provide an input sheet but no explicit scenario list, confirm with them whether to use the default scenario coverage in Step 3, or a custom subset.
 
 ## Core principle: ask, don't guess
@@ -32,12 +36,18 @@ Never silently fabricate part number values, rule text, or expected results. If 
 
 ## Step 1: Gather ticket context
 
-Collect the three required inputs described above, from the user's message or by asking:
+Collect the three required inputs described above, from the user's message or by asking.
+
+**If the user gives a Jira ticket URL or key**, read it directly rather than asking them to retype it:
+- Use any connected Jira/Atlassian tool, whatever its name: e.g. the claude.ai Atlassian connector (`getJiraIssue`, `searchJiraIssuesUsingJql`) or a local Jira MCP server (`jira_get_issue`). Fetch the summary, description, comments, and attachments (the input sheet may be attached).
+- If no Jira tool is connected, try `web_fetch` on the URL once. It usually fails because internal Jira needs a login, so don't retry.
+- If neither works, ask the user to paste the ticket number and description.
+
 
 1. **Jira ticket number** (e.g. `JIRA-1761`, `NDFDPAPJ-1757`) and **ticket description** — the feature/bug being tested, ideally including:
    - The part number rule(s) involved, written out precisely (e.g. `IF [③=high grade OR ①=rubber seal] Rule 110<=②<=2000`)
    - Which icons (①②③...) map to which params
-   - The domain/environment under test (e.g. `https://cross-dev.misumi-ec.com/ja`)
+   - The domain/environment under test (e.g. `https://cross-dev.misumi-ec.com/ja`; defaults per subsidiary are in `references/system_overview.md` §3)
    - The country/subsidiary code (e.g. `MJP`)
 2. **Input sheet** — the data file with the actual part numbers/values this ticket applies to. Read it (via `openpyxl`/`pandas`) before generating any rows.
 3. **Test scenarios list** — which scenario types the user wants covered (see Step 3), or explicit confirmation to use the default set.
@@ -91,8 +101,10 @@ For each distinct rule found in the input sheet / ticket, generate rows covering
 
 Cross-check every generated row's Expected Result against the rule text — the logic must be internally consistent (e.g. don't mark something a violation if the AND/OR logic actually says it passes). If you're not fully certain how the system should behave in an edge case, ask the user rather than guessing.
 
-For BE sheet rows, also consider (when the ticket scope includes backend behavior):
-- Whether the default-replacement API is called vs not called
+For BE sheet rows, also consider (when the ticket scope includes backend behavior; API roles are in `references/system_overview.md` §2):
+- Whether the `part-number` API finds the searched candidate (and returns the correct resolved version)
+- Whether the default-replacement API is called vs not called, and whether basic specs and notes are filled correctly
+- Whether selecting/unselecting a spec in `custom-replacements` changes the candidate list as expected
 - Whether replacement part numbers sharing a network number are consistent
 - Whether replacement part numbers themselves satisfy their own rules
 

@@ -15,11 +15,12 @@ Creates a consistent, validator-passing set of files:
 
 The 3 pipeline files (1-3) are what actually gets uploaded to S3 and processed. The doc (4) is reference material for the person running the test — it doesn't go through the ETL pipeline and doesn't need to satisfy any pipeline validator.
 
-Two reference files back this skill — **read both before generating anything**:
+Three reference files back this skill — **read all of them before generating anything**:
 - `references/validation_rules.md` — full per-field validator rules (META/STRUCTURE/ROW/COLUMN/DATA layers) for all three registries, plus a cross-file consistency checklist.
 - `references/test_run_conventions.md` — the Jira-ticket-driven conventions: how `category_name_common`, `part_number`, `part_number_type`, and file names are derived from a Jira ticket number, plus the required Input File columns and the S3 upload destination for each file.
+- `references/system_overview.md` — the admin dashboard, the pipeline run order (GDB / TypeGrouping / SpecGrouping / Discontinued DB → XDB), the FE APIs (`part-number`, `default-replacements`, `custom-replacements`) and the test environment URLs.
 
-These two docs govern different things (field-level validation vs. naming/derivation) and both apply simultaneously.
+The first two govern different things (field-level validation vs. naming/derivation) and both apply simultaneously. The third is context: what the files feed into.
 
 A scripts folder backs this skill so the mechanical, error-prone parts aren't redone by hand each time. See "Generation helper scripts" below.
 
@@ -37,10 +38,10 @@ A scripts folder backs this skill so the mechanical, error-prone parts aren't re
 
 1. **Read both reference files fully first.** Do not rely on memory of the source spreadsheets/docs — rules may have been updated.
 2. **Get the Jira ticket number, and the user story / description.** Ask for both if not already given — the description informs realistic spec names, category context, brand/part details, and whether a scenario tag applies.
-   - **If the user provides a Jira ticket URL**, try to read it directly rather than asking them to retype the details:
-     - Check for a connected Jira MCP tool (scan available MCP servers/tools for one whose name/description handles Jira). If one exists, use it to fetch the ticket's summary, description, and ticket number directly.
-     - If no Jira MCP tool is connected, try `web_fetch` on the URL — this only works if the ticket is reachable without authentication (most internal Jira instances are not, so this will often fail; don't retry repeatedly).
-     - If neither works, tell the user their instance isn't reachable and ask them to paste the ticket number plus the story/description text directly.
+   - **If the user gives a Jira ticket URL or key**, read it directly rather than asking them to retype the details:
+     - Use any connected Jira/Atlassian tool, whatever its name: e.g. the claude.ai Atlassian connector (`getJiraIssue`, `searchJiraIssuesUsingJql`) or a local Jira MCP server (`jira_get_issue`). Fetch the summary, description, comments, and attachments (the user story or a sample sheet may be attached).
+     - If no Jira tool is connected, try `web_fetch` on the URL once. It usually fails because internal Jira needs a login, so don't retry.
+     - If neither works, ask the user to paste the ticket number plus the story/description text.
    - **If the user just gives a ticket number** (e.g. "NDFDPAPJ-1761" or just "1761") with no URL, ask for the user story/description separately if they haven't shared it — don't fabricate it.
    - From the ticket number, derive per `test_run_conventions.md` §2–4:
      - `category_name_common` = `category_name_original` = `JIR A<first digit> <last 3 digits>` (ticket `1761` → `JIR A1 761`).
@@ -102,7 +103,7 @@ A scripts folder backs this skill so the mechanical, error-prone parts aren't re
 9. **Build the files with `scripts/build_files.py`** rather than hand-writing csv/openpyxl code — pass it the row-dicts assembled in steps 4-6 and the naming params from step 3/8. If Input CSV rows were authored as a pipe-delimited block per step 4, call `parse_pipe_table()` first to get `input_rows`/`input_header`, then pass those into `build()` exactly as you would a hand-written list of dicts. It handles the BOM and sheet/header mechanics and verifies the BOM itself. (If a case genuinely needs something the script can't express, fall back to the `xlsx` skill at `/mnt/skills/public/xlsx/SKILL.md` for that piece, but prefer the script by default.)
 10. **Run `scripts/validate_files.py`** on the 3 generated files (in DDB mode, pass the Discontinued CSV as a 4th argument). Fix any `ERROR` and rebuild before proceeding. For any `WARN`, either resolve it or explicitly mention it to the user in your final message — don't silently dismiss it.
 11. **Write the Test Scenarios doc.** Use `scripts/build_files.doc_filenames(...)` for the file name, then `write_doc(...)` to save it. Content rules:
-    - Start with the **test environment URLs** for the run's subsidiary (`test_run_conventions.md` §19).
+    - Start with the **test environment URLs** for the run's subsidiary, plus the admin dashboard URL (`system_overview.md` §3).
     - Structure it as a simple table or list: **user story requirement → which row(s)/part_number(s) cover it → which of the 4 data types (happy path / boundary / invalid / edge case) it is → what it proves**.
     - Every requirement explicitly called out in the ticket's user story/description must appear here mapped to at least one row — this is what makes "did the generated data actually cover the story" checkable rather than a claim.
     - Include the general coverage-checklist items from step 4 too (spec_type variety, AND/OR logic, etc.), not only story-specific ones, so the doc is a complete map of *why* each unusual row exists.
@@ -111,7 +112,7 @@ A scripts folder backs this skill so the mechanical, error-prone parts aren't re
     - **Default replacement (always present):** the fixed 3-column table `Searched part number | Resolved part number | Default replacements`, covering **every** part number in the Input CSV (§18). Replacements never include a variant of the searched part number, and include at most one variant of each other part number. Generate it with `default_replacements(...)` + `replacement_table_md(...)`. If the CSV has more than 20 part numbers, ask the user first whether to produce it.
     - **Reverse search and custom replacement:** the reverse check for each pair, plus a source → expected candidates table for custom replacement if it is tested (§18).
     - Keep entries short — a row of a table, not a paragraph.
-12. Save all files to `/mnt/user-data/outputs/` with the exact names from steps 8/11, then call `present_files` with all 4 paths together (3 pipeline files + the doc). In your final message, remind the user of each pipeline file's upload destination in S3 Explorer (Input → `gdb_registration`, Spec Grouping → `normalisation_master`, Type Grouping → `requirement_master`), and note that the doc is reference-only and doesn't get uploaded. In DDB mode, present the Discontinued CSV as well (5 files in total). Say that its S3 upload destination is "discontinued_db_registration/".
+12. Save all files to `/mnt/user-data/outputs/` with the exact names from steps 8/11, then call `present_files` with all 4 paths together (3 pipeline files + the doc). In your final message, remind the user of each pipeline file's upload destination in S3 Explorer (Input → `gdb_registration`, Spec Grouping → `normalisation_master`, Type Grouping → `requirement_master`), and note that the doc is reference-only and doesn't get uploaded. In DDB mode, present the Discontinued CSV as well (5 files in total). Say that its S3 upload destination is "discontinued_db_registration/". Then give the run order on the admin dashboard (`system_overview.md` §1): GDB, TypeGrouping, SpecGrouping (+ Discontinued DB in DDB mode), then XDB last.
 
 ## DDB mode (Discontinued file, on request only)
 
