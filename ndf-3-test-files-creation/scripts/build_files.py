@@ -46,6 +46,7 @@ test_run_conventions.md §16.
 import csv
 import os
 import re
+from decimal import Decimal
 
 
 def parse_pipe_table(text, expected_header=None):
@@ -213,6 +214,199 @@ def doc_filenames(category_name_common, yymmdd, scenario_tag):
     return scenarios_name
 
 
+# --- params helpers -----------------------------------------------------------
+
+_PARAM_BLOCK_RE = re.compile(r"([①-⑳])\[([^\]]*)\]")
+_RANGE_BLOCK_RE = re.compile(r"\s*(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)\s*")
+
+
+def ddb_params(part_number, params):
+    """params as they must appear in the Discontinued file (test_run_conventions.md §16):
+    only the icons present in part_number, and only the code (left side) of code=value.
+    '①[A=12,B=22],②[1-10/1],③[x,y]' on '...-①-②' -> '①[A,B],②[1-10/1]'."""
+    blocks = []
+    for icon, block in _PARAM_BLOCK_RE.findall(params or ""):
+        if icon not in part_number:
+            continue
+        if not _RANGE_BLOCK_RE.fullmatch(block):
+            block = ",".join(item.split("=", 1)[0].strip() for item in block.split(","))
+        blocks.append(f"{icon}[{block}]")
+    return ",".join(blocks)
+
+
+# --- Default replacement table (test_run_conventions.md §18) --------------------
+
+def _num_text(d):
+    """Decimal -> plain text without trailing zeros ('1.50' -> '1.5', '10' -> '10')."""
+    s = format(d, "f")
+    return s.rstrip("0").rstrip(".") if "." in s else s
+
+
+def _parse_params(params):
+    """{icon: [(code, value), ...]} for lists, {icon: (min, max, step)} for ranges."""
+    out = {}
+    for icon, block in _PARAM_BLOCK_RE.findall(params or ""):
+        m = _RANGE_BLOCK_RE.fullmatch(block)
+        if m:
+            out[icon] = tuple(Decimal(g) for g in m.groups())
+        else:
+            pairs = []
+            for item in block.split(","):
+                code, sep, value = item.partition("=")
+                pairs.append((code.strip(), (value if sep else code).strip()))
+            out[icon] = pairs
+    return out
+
+
+def _codes_for(param, targets):
+    """Codes of a param whose resolved value is in targets (ordered), best match first."""
+    if isinstance(param, tuple):
+        lo, hi, step = param
+        codes = []
+        for t in targets:
+            if re.fullmatch(r"-?\d+(\.\d+)?", t):
+                d = Decimal(t)
+                if _num_text(d) == t and lo <= d <= hi and (d - lo) % step == 0:
+                    codes.append(t)
+        return codes
+    return [code for t in targets for code, value in param if value == t]
+
+
+def _resolve_part_number(row, params, chosen):
+    """Replace each icon in part_number by its chosen code, else its first/start value."""
+    pn = row["part_number"]
+    for icon, param in params.items():
+        if icon in pn:
+            default = _num_text(param[0]) if isinstance(param, tuple) else param[0][0]
+            pn = pn.replace(icon, chosen.get(icon, default))
+    return pn
+
+
+def _basic_spec(row, name):
+    n = 1
+    while f"spec_type_{n}" in row:
+        if row.get(f"spec_name_common_{n}") == name:
+            return row[f"spec_type_{n}"], row[f"spec_value_{n}"], row.get(f"spec_unit_{n}", "") or ""
+        n += 1
+    raise ValueError(f"{row['part_number']!r} has no basic spec {name!r} (every row must carry it, §13)")
+
+
+def default_replacements(input_rows, basic_specs, string_replacement=None, selections=None):
+    """Compute the md's default replacement table: for each searched part number, every
+    other part number (DDB rows included) matching on ALL basic_specs.
+
+    basic_specs: spec_name_common values from BasicSpecDefenition.
+    string_replacement: {spec_name_common: [["1","1.5"], ...]}, only if it is populated.
+    selections: {part_number: [{icon: code}, ...]} — entries to use instead of the default
+        first/start value, e.g. one per part_number_rules branch to test. For a derived icon
+        give the value the rule assigns: {"①": "A", "③": "positive"}.
+
+    Returns {"rows": [(searched, resolved or "–", [replacements])], "notes": [...]}.
+    part_number_rules, formula specs and calculationFormula are NOT evaluated; the notes
+    name the part numbers whose result has to be checked by hand.
+    """
+    string_replacement = string_replacement or {}
+    selections = selections or {}
+    parsed = {r["part_number"]: _parse_params(r.get("params", "")) for r in input_rows}
+    unknown = [pn for pn in selections if pn not in parsed]
+    if unknown:
+        raise ValueError(f"selections for part number(s) not in input_rows: {unknown}")
+    notes = []
+
+    def note(msg):
+        if msg not in notes:
+            notes.append(msg)
+
+    for row in input_rows:
+        pn = row["part_number"]
+        for line in (row.get("part_number_rules") or "").splitlines():
+            consequent = line.split("Rule", 1)[-1]
+            if any(icon in pn for icon in parsed[pn] if icon in consequent):
+                note(f"{pn}: part_number_rules restrict selectable values; check its resolved forms are allowed")
+        for spec in basic_specs:
+            spec_type, value, _ = _basic_spec(row, spec)
+            if spec_type == "formula":
+                note(f"{pn}: basic spec {spec!r} is a formula; its matches are not computed")
+            elif value in parsed[pn] and value not in pn:
+                note(f"{pn}: basic spec {spec!r} uses derived icon {value}; it is not matched as a candidate")
+
+    def source_value(row, spec, chosen):
+        spec_type, value, unit = _basic_spec(row, spec)
+        params = parsed[row["part_number"]]
+        if spec_type == "formula":
+            return None
+        if value in params:
+            param = params[value]
+            if value not in row["part_number"] and value not in chosen:
+                return None
+            if isinstance(param, tuple):
+                value = chosen.get(value, _num_text(param[0]))
+            else:
+                value = dict(param)[chosen.get(value, param[0][0])]
+        return value, unit
+
+    def match(cand, wanted):
+        """Resolved candidate part number if it can satisfy every wanted spec, else None."""
+        params = parsed[cand["part_number"]]
+        allowed = {}
+        for spec, (value, unit) in wanted.items():
+            spec_type, cvalue, cunit = _basic_spec(cand, spec)
+            if spec_type == "formula" or cunit != unit:
+                return None
+            targets = [value]
+            for group in string_replacement.get(spec, []):
+                if value in group:
+                    targets += [v for v in group if v != value]
+            if cvalue in params:
+                if cvalue not in cand["part_number"]:
+                    return None
+                codes = _codes_for(params[cvalue], targets)
+                allowed[cvalue] = [c for c in allowed.get(cvalue, codes) if c in codes]
+                if not allowed[cvalue]:
+                    return None
+            elif cvalue not in targets:
+                return None
+        return _resolve_part_number(cand, params, {icon: codes[0] for icon, codes in allowed.items()})
+
+    rows = []
+    for row in input_rows:
+        pn, params = row["part_number"], parsed[row["part_number"]]
+        for chosen in selections.get(pn) or [{}]:
+            for icon, code in chosen.items():
+                param = params.get(icon)
+                valid = param is not None and (
+                    bool(_codes_for(param, [code])) if isinstance(param, tuple)
+                    else code in [c for c, _ in param]
+                )
+                if not valid:
+                    raise ValueError(f"selection {icon}={code!r} is not defined in the params of {pn!r}")
+            resolved = _resolve_part_number(row, params, chosen)
+            wanted = {spec: source_value(row, spec, chosen) for spec in basic_specs}
+            if None in wanted.values():
+                note(f"{pn}: basic spec value could not be resolved; fill in its replacements by hand")
+                found = ["(check by hand)"]
+            else:
+                # never a variant of the searched part number; one variant per other part number
+                hits = {}
+                for cand in input_rows:
+                    cpn = cand["part_number"]
+                    if cpn != pn and cpn not in hits:
+                        hit = match(cand, wanted)
+                        if hit:
+                            hits[cpn] = hit
+                found = list(hits.values())
+            rows.append((pn, resolved if resolved != pn else "–", found))
+    return {"rows": rows, "notes": notes}
+
+
+def replacement_table_md(result):
+    """Render default_replacements() rows as the fixed 3-column markdown table."""
+    lines = ["| Searched part number | Resolved part number | Default replacements |", "|---|---|---|"]
+    for searched, resolved, found in result["rows"]:
+        lines.append(f"| {searched} | {resolved} | {', '.join(found) or 'none'} |")
+    return "\n".join(lines)
+
+
 # --- Discontinued DB (DDB) file (test_run_conventions.md §16) -----------------
 
 DDB_PREFIX = "JIRA-DDB-"
@@ -234,12 +428,11 @@ def discontinued_header(n_slots):
 
 
 def discontinued_filename(category_name_common, subsidary_cd, yymmdd, scenario_tag):
-    """'Discontinued_<CAT>_<SUB>_TestFile_<YYMMDD>_<tag>.csv'. The tag (1-2 word test
-    nature) is mandatory here and is the same scenario tag used on the other files."""
-    if not scenario_tag:
-        raise ValueError("Discontinued file requires a scenario tag (1-2 word test nature), e.g. 'replacement_chain'")
+    """'DiscontinuedProduct_<CAT>_<SUB>_TestFile_<YYMMDD>[_<tag>].csv'. The tag is optional;
+    when used it is the same scenario tag as on the other files."""
     cat = _category_to_filename_segment(category_name_common)
-    return f"Discontinued_{cat}_{subsidary_cd}_TestFile_{yymmdd}_{scenario_tag}.csv"
+    tag = f"_{scenario_tag}" if scenario_tag else ""
+    return f"DiscontinuedProduct_{cat}_{subsidary_cd}_TestFile_{yymmdd}{tag}.csv"
 
 
 def build_discontinued(
@@ -257,7 +450,8 @@ def build_discontinued(
     recommendations: ordered dict {ddb_part_number: [normal_part_number, ...]} — one
     key per JIRA-DDB- row in input_rows; an empty list means "no alternative".
     Every value (types, category/brand, params) is looked up from input_rows, so
-    nothing is re-typed; *_en columns copy the matching *_original value.
+    nothing is re-typed; *_en columns copy the matching *_original value and params
+    are reduced by ddb_params() (part-number icons only, codes only).
     """
     if not re.fullmatch(r"\d{6}", yymmdd):
         raise ValueError(f"yymmdd must be 6 digits, got {yymmdd!r}")
@@ -292,7 +486,7 @@ def build_discontinued(
             "brand_name_original": src["brand_name_original"],
             "brand_name_common": src["brand_name_common"],
             "subsidary_cd": src["subsidary_cd"],
-            "discontinued_params": src.get("params", ""),
+            "discontinued_params": ddb_params(ddb_pn, src.get("params", "")),
         }
         for n, rec_pn in enumerate(recs, start=1):
             rec = by_pn.get(rec_pn)
@@ -302,7 +496,7 @@ def build_discontinued(
                 raise ValueError(f"recommended part number {rec_pn!r} (for {ddb_pn!r}) is itself a DDB row")
             out[f"recommend_part_number_{n}"] = rec_pn
             out[f"recommend_part_number_type_{n}"] = rec["part_number_type"]
-            out[f"recommend_params_{n}"] = rec.get("params", "")
+            out[f"recommend_params_{n}"] = ddb_params(rec_pn, rec.get("params", ""))
         rows.append(out)
 
     os.makedirs(output_dir, exist_ok=True)

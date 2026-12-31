@@ -35,12 +35,25 @@ The category name is derived directly from the Jira ticket number, to ensure uni
 | NDFDPAPJ-2001 | `JIR A2 001` | `JIR A2 001` |
 | NDFDPAPJ-1761 | `JIR A1 761` | `JIR A1 761` |
 
+**Multiple sets for one ticket (only when the user asks for more than one version):** append `0A`, `0B`, `0C`, ... to each set wherever the ticket number is used. A single set never gets a suffix.
+
+| Where | Single set | Set 0A | Set 0B |
+|---|---|---|---|
+| `category_name_common` / `category_name_original` | `JIR A1 111` | `JIR A1 111 0A` | `JIR A1 111 0B` |
+| File names | `..._JIR_A1_111_...` | `..._JIR_A1_111_0A_...` | `..._JIR_A1_111_0B_...` |
+| `part_number` | `JIRA-1111-01-①` | `JIRA-1111-0A-01-①` | `JIRA-1111-0B-01-①` |
+| DDB `part_number` | `JIRA-DDB-1111-04-①` | `JIRA-DDB-1111-0A-04-①` | `JIRA-DDB-1111-0B-04-①` |
+| `part_number_type` (no ticket number) | `JIRA-01` | `JIRA-01` | `JIRA-01` |
+
+Each set is a complete, self-consistent group of files; `<NN>` restarts at `01` in every set.
+
 ## 3. Part Number Convention
 
 Part numbers are tied to the Jira ticket number and the sequential row number. **Parameter icons are optional** — only append them when that row's `part_number_rules`/`params` actually define parameterized values.
 
 **Format (with icons):** `JIRA-<ticket>-<NN>-<icon1>-<icon2>-...-<iconM>`
 **Format (without icons):** `JIRA-<ticket>-<NN>` (plain, no icon suffix)
+**Multiple sets:** `<ticket>` becomes `<ticket>-0A`, `<ticket>-0B`, ... (§2), e.g. `JIRA-1111-0A-01-①`.
 
 **Rules:**
 - `<NN>` always starts at `01`, increments sequentially, zero-padded two digits (`01`, `02`, ..., `09`, `10`, `11`, ...). Never skip numbers; never reuse a part number from a different ticket.
@@ -71,7 +84,7 @@ When `params` defines an icon that does NOT appear in the `part_number` icon suf
    - A **selectable** icon's defined values must NOT contain `+` or `-` — these values get substituted straight into the customer-facing part number, and a `+`/`-` there would be ambiguous or break parsing. For a value-list/irregular block this means neither side of any `key=value` pair may contain `+`/`-`. For a range block it means `min` must be `>= 0` (a negative min would let the customer land on a `-`-containing resolved value).
    - A **derived** icon's defined values MAY contain `+`/`-` freely (e.g. `+5%`, `-5%`, negative range bounds) — they're never substituted into a printed slot the same way, so there's no parsing conflict.
 4. **Every derived icon must be assigned by `part_number_rules`, and every value it defines must be reachable.** `part_number_rules` needs enough `IF [...] Rule <derived_icon>=<value>;` branches (conditioned on the selectable icons) that each value listed for that derived icon actually gets produced by at least one branch. A value sitting in a derived icon's `params` list that no rule branch ever assigns is a dead value — the pipeline can define it but the customer can never actually reach it.
-5. **`key=value` pairs only for icons used in part number creation.** A `key=value` pair (`H=hh`, `null=-`, any `a=b`) maps a part-number code to its value, so it can only appear in a **selectable** icon's block. A **derived** icon's value list must be a plain comma-separated list of values.
+5. **`code=value` pairs only for icons used in the part number.** If an icon is in `part_number`, `[A=12,B=22]` is allowed. If it is only used in a `spec_value`, list the values alone: `[12,22]`. A `code=value` pair (`H=hh`, `null=-`, any `a=b`) maps a part-number code to its value, so it can only appear in a **selectable** icon's block. A **derived** icon's value list must be a plain comma-separated list of values.
    - ① used in part number creation: `①[H=hh,G=gg]`
    - ① not used in part number creation: `①[hh,gg]` — never `①[H=hh,G=gg]` or `①[null=-]` (write `①[-]`)
 
@@ -103,6 +116,8 @@ The part number type is just the ticket-independent, icon-independent sequence s
 
 `subsidary_cd` (note: this field name is spelled without the second "i" throughout the actual schema — `subsidary_cd`, not `subsidiary_cd`) must be one of: **`KOR`, `MJP`, `USA`** — this is the authoritative enum (matches `validation_rules.xlsx`; MJP is confirmed by real reference files). Do not use `JPN` or `TWN` as substitutes for Japan — `MJP` is the correct code.
 
+**Default:** `MJP` whenever the user doesn't explicitly mention a subsidiary.
+
 ## 6. File Naming Convention
 
 File names encode category, subsidiary code, date, and an optional free-text scenario tag. Follow the format exactly — the pipeline parses file names to route and process files, and **fails silently** if the pattern doesn't match.
@@ -129,7 +144,7 @@ File names encode category, subsidiary code, date, and an optional free-text sce
 - The date is `YYMMDD` (6 digits), matching the file-name pattern rule in `validation_rules.md` itself — not the 8-digit `YYYYMMDD` used in an earlier draft of this doc. Use `YYMMDD` going forward.
 - Maintain exact formatting; a mismatched pattern causes a silent pipeline failure, not an error.
 - **Preserve exact case and use underscores, never spaces, in the actual file name.** File names must look like `Input_JIR_A1_457_KOR_TestFile_260721.csv` — segments joined by underscores, category words and codes kept in their original case. Do NOT lowercase the name or join it with spaces (e.g. `jir a1 457 mjp testfile 260721` is wrong on multiple counts: wrong case, wrong separator, and it must be an actual mistake, not a stylistic choice).
-- **Use the subsidiary code the user actually specified/confirmed for this test run** in the file name — never substitute a different or default subsidiary code than the one established in step 3 of the workflow.
+- **Use the subsidiary code the user specified for this test run** in the file name, or `MJP` if none was mentioned (§5). It must be the same code used inside the files.
 
 ## 7. Scenario Tag Convention (optional suffix)
 
@@ -182,7 +197,7 @@ These columns are in addition to (not a replacement for) the full required-colum
 
 ## 10. Params Value-List Convention (test-data pattern)
 
-For `irregular`/formula-style params with an explicit value list (e.g. `③[h=high grade,p=precision grade,XYZ=XYZ]`), it's standard practice in these test files to include a trailing catch-all pair `XYZ=XYZ` in each icon's value list. This represents a deliberate "non-matching / unmapped" value for negative-path testing (a value that doesn't satisfy any of the named rule conditions). Include this catch-all by default when generating irregular-type params with explicit value lists, unless the user says otherwise. For a derived icon (no `key=value` pairs allowed, §3a), the catch-all is the plain item `XYZ` instead (e.g. `④[positive,negative,XYZ]`). An irregular **range** block (`spec_type=irregular` with `[start-end/step]`, e.g. `①[1-10/1]`) is a numeric run, not a value list — no `XYZ` catch-all is added to it.
+For `irregular`/formula-style params with an explicit value list (e.g. `③[h=high grade,p=precision grade,XYZ=XYZ]`), it's standard practice in these test files to include a trailing catch-all pair `XYZ=XYZ` in each icon's value list. This represents a deliberate "non-matching / unmapped" value for negative-path testing (a value that doesn't satisfy any of the named rule conditions). Include this catch-all by default when generating irregular-type params with explicit value lists, unless the user says otherwise. For a derived icon (no `key=value` pairs allowed, §3a), the catch-all is the plain item `XYZ` instead (e.g. `④[positive,negative,XYZ]`). A range block (`[min-max/step]`, e.g. `①[1-10/1]`) is not a value list: its `spec_type` is always `range`, never `irregular`, and it gets no `XYZ` catch-all.
 
 The left side of each pair is the part-number code and the right side is the resolved value used for matching (§3b).
 
@@ -192,13 +207,13 @@ The `exception` sheet must exist with its correct header row — columns `#, sub
 
 ## 12. Type Grouping File — `TypeMatch` Brand Convention
 
-`TypeMatch`'s `brand_name_common` is **one fixed "primary" brand for the entire file**, regardless of what individual brands appear per-row in the Input CSV. Even if the CSV mixes multiple brands across rows (e.g. some rows `MISUMI`, others `ABC`), `TypeMatch` still lists the same single chosen primary brand (typically `MISUMI` for test data) against every `part_number_type`. Do not try to mirror each row's actual brand here.
+Each (`part_number_type`, `brand_name_common`) pair in `TypeMatch` must match the pair on the corresponding Input CSV row. If the CSV mixes brands (e.g. `JIRA-01` is `MISUMI`, `JIRA-02` is `ABC`), `TypeMatch` lists `JIRA-01` with `MISUMI` and `JIRA-02` with `ABC`. The set of pairs must be identical in both files: none missing, none extra. `MISUMI` remains the default brand for test data (§9).
 
 ## 13. Type Grouping File — `BasicSpecDefenition` Scope
 
 `BasicSpecDefenition` is a **matching-logic hint list**, not a full listing of every spec used in the Input CSV, and not necessarily every spec common to every row either. For simplicity, keep it to just **1–2 specs** — preferably whichever spec(s) are common across all part numbers in the file. This is a deliberate simplification for matching logic, not a strict derivation rule: when several specs are common to every row, still pick only 1–2 of them rather than listing all of them. Keep `spec_name_common` unique within the sheet.
 
-By contrast, `TypeMatch` **always** lists every `part_number_type` from the CSV 1:1, with no filtering — one row per part number type, no omissions (using the fixed primary brand from §12, not each row's actual brand).
+By contrast, `TypeMatch` **always** lists every `part_number_type` from the CSV 1:1, with no filtering — one row per part number type, no omissions (each with its own CSV row's brand, §12).
 
 ## 14. Always-Empty Fields Convention
 
@@ -228,12 +243,12 @@ Verify the BOM is present by checking that the file's first 3 bytes are `EF BB B
 
 **Trigger:** generate only when the user explicitly says the ticket is for the DDB (discontinued database) / asks for a Discontinued file. It is derived from the Input GDB CSV built in the same run — the GDB CSV must exist first.
 
-**File name:** `Discontinued_<category_name_common>_<subsidary_cd>_TestFile_<YYMMDD>_<scenario_tag>.csv`
-Example: `Discontinued_JIR_A2_285_MJP_TestFile_260930_replacement_chain.csv`
+**File name:** `DiscontinuedProduct_<category_name_common>_<subsidary_cd>_TestFile_<YYMMDD>[_<scenario_tag>].csv`
+Examples: `DiscontinuedProduct_JIR_A2_285_MJP_TestFile_260930.csv`, or with a tag `DiscontinuedProduct_JIR_A2_285_MJP_TestFile_260930_replacement_chain.csv`
 - Category underscore-joined, 6-digit `YYMMDD`, same case rules as §6.
-- In DDB mode the scenario tag (§7) is **mandatory**: it is the 1–2 word test nature, and the same tag is appended to all other files in the run (Input, SpecGrouping, TypeGrouping, TestScenarios).
+- The scenario tag (§7) is optional in DDB mode too. If one is used, append the same tag to every file in the run (Input, SpecGrouping, TypeGrouping, TestScenarios, DiscontinuedProduct).
 
-**S3 upload destination:** not yet defined (TODO — confirm with the team). Tell the user this rather than guessing.
+**S3 upload destination:** `discontinued_db_registration/`.
 
 ### Step 1 — Input GDB CSV in DDB mode (10 rows by default)
 
@@ -253,7 +268,7 @@ Default `N = 3` → 19 columns. If the user asks for more recommendations, N gro
 
 **Rows:** exactly one per DDB part number; no rows for normal part numbers.
 
-**Values** — everything is read from the part number's GDB row:
+**Values** — everything is read from the part number's GDB row. Params are reduced (see below the table); all other values are copied as they are:
 
 | Discontinued column | Source (GDB row of the discontinued pn) |
 |---|---|
@@ -263,11 +278,16 @@ Default `N = 3` → 19 columns. If the user asks for more recommendations, N gro
 | `category_name_original` / `category_name_common` | same-named GDB columns |
 | `brand_name_original_en` | `brand_name_original` (GDB has no `_en` source) |
 | `brand_name_original` / `brand_name_common` / `subsidary_cd` | same-named GDB columns |
-| `discontinued_params` | `params`, copied unchanged (ranges, key=value lists, plain lists like `①[10,20,30]` all allowed) |
-| `recommend_part_number_n` / `_type_n` / `recommend_params_n` | `part_number` / `part_number_type` / `params` of the recommended **normal** GDB row |
+| `discontinued_params` | `params`, reduced to the part number's own icons, codes only |
+| `recommend_part_number_n` / `_type_n` / `recommend_params_n` | `part_number` / `part_number_type` / `params` (reduced the same way) of the recommended **normal** GDB row |
 
-- Icons keep the GDB format `-①-②` (not the `-①②` form seen in an older reference), because values are copied from the GDB.
-- Slots fill left to right. A slot is *filled* when its part number and type are set; `recommend_params_n` is then the GDB params as-is — it may be empty when the recommended row is plain. An empty slot has all 3 cells empty.
+**Params in the Discontinued file** (both `discontinued_params` and `recommend_params_n`):
+- Include only icons that appear in that part number. Leave out icons used only in spec values.
+- Write only the code (left side) of each `code=value` pair. Plain lists and ranges stay as they are.
+- Example: GDB `①[A=12,B=22],②[1-10/1],③[x,y]` for `JIRA-DDB-2285-04-①-②` → `①[A,B],②[1-10/1]`.
+
+- Icons keep the GDB format `-①-②` (not the `-①②` form seen in an older reference), because part numbers are copied from the GDB.
+- Slots fill left to right. A slot is *filled* when its part number and type are set; `recommend_params_n` is then the reduced params, which are empty when the recommended row is plain. An empty slot has all 3 cells empty.
 - A recommendation always points at a normal (non-DDB) row; a DDB row is never recommended. No part number repeats within one row.
 - Encoding: UTF-8 with BOM (§15), standard CSV quoting.
 
@@ -293,12 +313,36 @@ These describe how the pipeline search behaves, so the Test Scenarios doc can st
 - A match through stringReplacement **counts as a direct match** — expected `match` = 1 (e.g. `1.5` vs source `1` when `["1","1.5"]` are grouped).
 - If no value matches, fall back to the default (NDFDPAPJ-2464):
   - irregular option params (`code=value` / list) → the **first** value in the list
-  - irregular range params (`[start-end/step]`) → the **start (minimum)** value
+  - range params (`[min-max/step]`) → the **start (minimum)** value
 - A candidate's part number and spec value are only ever built from a code / value its params actually define. A part number or spec value the params cannot produce is never returned (NDFDPAPJ-2464).
 
 ## 18. Default vs. Custom Replacement and Reverse Search
 
-- **Default replacement:** candidates match on the `BasicSpecDefenition` spec(s), e.g. `shaft direction`.
+- **Default replacement:** candidates match on **all** `BasicSpecDefenition` spec(s), e.g. `shaft direction`.
 - **Custom replacement:** after the default replacement, another spec is added to the basic spec **at runtime** (it is not written into `BasicSpecDefenition`, so the 1–2 spec rule in §13 is unchanged). Candidates must then also match on the added spec.
 - **Reverse search:** searching a replacement part number as the source must return the original part number in its replacement list. Design the data so every expected replacement pair is symmetric.
 - **Example** (seen in NDFDPAPJ-2385): source `JIRA-<ticket>-01`, default replacement on `shaft direction` → candidates `JIRA-<ticket>-08-10`, `JIRA-<ticket>-03-A`, `JIRA-<ticket>-05-1`, `JIRA-<ticket>-07-H`. `JIRA-<ticket>-07-H` must be returned; by the reverse rule, searching `JIRA-<ticket>-07-H` as the source must in turn return `JIRA-<ticket>-01`.
+
+### Default replacement table (always in the Test Scenarios doc)
+
+| Searched part number | Resolved part number | Default replacements |
+|---|---|---|
+| JIRA-1111-01 | – | JIRA-1111-08-10, JIRA-1111-03-A |
+| JIRA-1111-08-① | JIRA-1111-08-10 | JIRA-1111-01, JIRA-1111-03-A |
+
+- **Searched part number:** every part number in the Input CSV, as written there. If there are more than 20, ask the user whether to produce this table.
+- **Resolved part number:** only for part numbers with params (`–` otherwise). Use the first/start value, or the value that triggers the `part_number_rules` branch being tested. If several rules need testing, add one entry per rule for the same part number.
+- **Default replacements:** every other part number that matches on all basic specs of the resolved part number, in resolved form (§17). Write `none` if there are none.
+  - Never list a variant of the searched part number itself (searching `JIRA-1111-08-10` must not return `JIRA-1111-08-5`).
+  - List only **one** variant of each part number (`JIRA-1111-03-A` or `JIRA-1111-03-B`, never both), even if several variants match.
+- DDB rows are treated as normal rows: they appear both as searched part numbers and as replacements.
+
+## 19. Test Environment URLs (DEV)
+
+| | URL |
+|---|---|
+| FE, MJP | `https://cross-dev.misumi-ec.com/ja` |
+| FE, KOR | `https://cross-dev.misumi-ec.com/ko` |
+| BE | `https://cross-be.misumi-ec.com/dev/new-search/` |
+
+The FE locale is only defined for `ja` and `ko`. For a `USA` run, ask the user for the FE URL.

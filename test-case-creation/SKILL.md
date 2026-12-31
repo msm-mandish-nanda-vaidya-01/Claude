@@ -37,7 +37,7 @@ Collect the three required inputs described above, from the user's message or by
 1. **Jira ticket number** (e.g. `JIRA-1761`, `NDFDPAPJ-1757`) and **ticket description** — the feature/bug being tested, ideally including:
    - The part number rule(s) involved, written out precisely (e.g. `IF [③=high grade OR ①=rubber seal] Rule 110<=②<=2000`)
    - Which icons (①②③...) map to which params
-   - The domain/environment under test (e.g. `https://stg01.cross-dev.misumi-ec.com/ja/`)
+   - The domain/environment under test (e.g. `https://cross-dev.misumi-ec.com/ja`)
    - The country/subsidiary code (e.g. `MJP`)
 2. **Input sheet** — the data file with the actual part numbers/values this ticket applies to. Read it (via `openpyxl`/`pandas`) before generating any rows.
 3. **Test scenarios list** — which scenario types the user wants covered (see Step 3), or explicit confirmation to use the default set.

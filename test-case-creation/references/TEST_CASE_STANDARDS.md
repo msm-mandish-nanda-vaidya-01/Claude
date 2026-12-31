@@ -78,7 +78,7 @@ Every test case row must have all columns filled before it is considered complet
 |---|---|---|
 | **SN** | Sequential integer, never repeated within the same sheet | `1`, `2`, `3` |
 | **Date** | The date you ran the test — fill in on the day you run it | `01/04/2026` |
-| **URL** | The exact URL under test — do not abbreviate | `https://stg01.cross-dev.misumi-ec.com` |
+| **URL** | The exact URL under test — do not abbreviate | `https://cross-dev.misumi-ec.com/ja` |
 | **Example Part Number** | The specific part number you entered or used in this test | `KED4-10`, `JIRA-1363-01` |
 | **Test Case Description** | One sentence — what behaviour is being verified | `Backend should send part_number_local for all replacement results` |
 | **Precondition** | State the system must be in before this test runs | `Search part number with replacement data registered in XDB` |
@@ -109,7 +109,7 @@ Preconditions are the state the system must be in before the test starts. Be spe
 | Good | Bad |
 |---|---|
 | `Test data for ticket NDFDPAPJ-1363 uploaded to DEV S3 and GDB pipeline completed with Success status` | `System is ready` |
-| `User is on the DEV website homepage (https://stg01.cross-dev.misumi-ec.com)` | `Browser is open` |
+| `User is on the DEV website homepage (https://cross-dev.misumi-ec.com/ja)` | `Browser is open` |
 
 ### Steps
 

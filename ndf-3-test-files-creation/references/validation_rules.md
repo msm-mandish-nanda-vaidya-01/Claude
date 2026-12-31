@@ -29,18 +29,18 @@ spec_type_1, spec_name_original_1, spec_name_common_1, spec_value_1, spec_unit_1
 **Data rules:**
 - `subsidary_cd` ∈ {KOR, MJP, USA}.
 - `category_name_common` must be a single consistent value across all rows in the file.
-- `spec_type_*` ∈ {fixed, irregular, range, formula}.
+- `spec_type_*` ∈ {fixed, range, irregular, formula} — no other value is possible.
 - `spec_name_common_*` must not contain "/".
 - `spec_value_*` must not contain "," or lowercase "φ".
 - `economy_flag` ∈ {0, 1}.
 - `spec_unit_*` must be identical for the same `spec_name_common` across all rows and spec sets (empty counts as a value, so empty on one row and `mm` on another is an error).
-- `params` pattern: `①[value list], ②[range]` etc. Value list = `[value1=value1, value2=value2]` or `[start-end/step]`. Range = `[min-max/step]`. Numeric validity: min < max, step > 0.
+- `params` pattern: `①[value list], ②[range]` etc. Value list = `[code1=value1, code2=value2]` or `[value1, value2]`. Range = `[min-max/step]`. Numeric validity: min < max, step > 0.
 - `part_number_rules`: every line starts with "If" (optional) or "Rule" (mandatory) and ends with ";".
 - `spec_type` / `spec_value` / `params` cross-check:
   - fixed → spec_value must NOT be a parameter icon (①②③...).
   - formula → spec_value must contain ≥1 parameter icon, every icon used must be defined in params.
   - range → spec_value must be exactly one parameter icon, defined in params, whose block matches `min-max/step` (non-zero step).
-  - irregular → spec_value must be exactly one parameter icon, defined in params, whose block matches key=value pairs, a comma-separated list ("irregular option"), or `start-end/step` ("irregular range"). An irregular range block needs no `XYZ` catch-all (test_run_conventions.md §10).
+  - irregular → spec_value must be exactly one parameter icon, defined in params, whose block matches key=value pairs or a comma-separated list. A `min-max/step` block with `irregular` is an error: use `range`.
 - Parameter icon consistency across part_number, part_number_rules, params, spec_value_1..N:
   - Icons defined in params must appear in some spec_value.
   - Icons used in part_number/part_number_rules must be defined in params.
@@ -50,7 +50,7 @@ spec_type_1, spec_name_original_1, spec_name_common_1, spec_value_1, spec_unit_1
 - Selectable vs. derived icon value restriction (test_run_conventions.md §3a):
   - A selectable icon's values must NOT contain `+` or `-`: neither side of a `key=value` pair in a value-list/irregular block, and a range block's `min` must be `>= 0`.
   - A derived icon's values MAY contain `+` or `-` freely (e.g. `+5%`, `-5%`, negative range bounds).
-  - `key=value` pairs (`H=hh`, `null=-`, any `a=b`) are allowed only for selectable icons (used in part number creation). A derived icon's value list must be a plain comma-separated list: `①[H=hh,G=gg]` if ① is in part_number, `①[hh,gg]` if it isn't.
+  - `code=value` pairs (`H=hh`, `null=-`, any `a=b`) are allowed only for selectable icons (used in the part number). An icon used only in `spec_value` must have a plain comma-separated list of values: `①[H=hh,G=gg]` if ① is in part_number, `①[hh,gg]` if it isn't.
 - Derived icon assignment / reachability (test_run_conventions.md §8):
   - Every derived icon must be assigned by at least one `part_number_rules` line (`Rule <icon>=<value>;`).
   - Every value defined for a derived icon in `params` must be produced by at least one rule branch — a defined value with no reachable rule branch is an error.
@@ -148,7 +148,7 @@ These apply only when `calculationFormula` is non-empty for a row.
 - Required columns cannot be null.
 - `category_name_common` must match the InputSheet CSV(s).
 - `spec_name_common` in `BasicSpecDefenition` must exist in the reference InputSheet CSV(s).
-- (`part_number_type`, `brand_name_common`) pairs in `TypeMatch` must exist in the reference InputSheet CSV(s).
+- The set of (`part_number_type`, `brand_name_common`) pairs in `TypeMatch` must equal the set of pairs in the InputSheet CSV (none missing, none extra).
 - `subsidary_cd` must be consistent across all files.
 
 ---
@@ -160,13 +160,14 @@ When generating the 3 files as one linked set, they must agree on:
 - `category_name_common` — identical single value across all three files.
 - `brand_name_common` — values used in Spec_Grouping's `exception` sheet and Type_Grouping's `TypeMatch` sheet must exist in the InputSheet CSV.
 - `spec_name_common_*` (InputSheet) ↔ `spec_name_common` (Spec_Grouping's both sheets, Type_Grouping's `BasicSpecDefenition`) — every spec name referenced in the xlsx files must actually appear as a `spec_name_common_N` value in the CSV.
-- `part_number_type` (InputSheet) ↔ `part_number_type` (Type_Grouping `TypeMatch`) — every (part_number_type, brand_name_common) pair in TypeMatch must exist in the CSV.
+- `part_number_type` (InputSheet) ↔ `part_number_type` (Type_Grouping `TypeMatch`) — the (part_number_type, brand_name_common) pairs in TypeMatch and the CSV must be identical.
+- Set suffix (multiple sets only, test_run_conventions.md §2) — the `0A`/`0B`/... in `category_name_common` must equal the one in every `part_number`; with no suffix in the category, no part number may have one.
 
 ---
 
 ## 4. Discontinued file (DDB mode only — test_run_conventions.md §16)
 
-**File name pattern:** `Discontinued_<category>_<subsidary_cd>_TestFile_<YYMMDD>_<scenario_tag>.csv`
+**File name pattern:** `DiscontinuedProduct_<category>_<subsidary_cd>_TestFile_<YYMMDD>[_<scenario_tag>].csv`
 **Format:** UTF-8 CSV **with BOM**, standard CSV quoting.
 
 **Structure:**
@@ -176,8 +177,9 @@ When generating the 3 files as one linked set, they must agree on:
 - One row per DDB (`JIRA-DDB-`) part number in the Input CSV — none missing, none duplicated.
 - Every discontinued and recommended part number exists in the Input CSV.
 - No normal row is listed as discontinued; no DDB row is recommended.
-- Slots fill left to right; each slot is fully filled (part number + type, params = GDB params, possibly empty) or fully empty.
+- Slots fill left to right; each slot is fully filled (part number + type, params possibly empty) or fully empty.
 - No recommended part number repeats within a row.
-- Every copied field equals the GDB row's value, including params (`_en` columns equal their `*_original` GDB value).
+- Every copied field equals the GDB row's value (`_en` columns equal their `*_original` GDB value).
+- `discontinued_params` / `recommend_params_n` = the GDB params reduced to the icons in that part number, with codes only (no `code=value`), e.g. `①[A,B],②[1-10/1]`.
 
-**Cross-file (extends the checklist above):** every discontinued/recommended part number exists in the Input CSV, and the recommended type/params match that row.
+**Cross-file (extends the checklist above):** every discontinued/recommended part number exists in the Input CSV, and the recommended type and reduced params match that row.

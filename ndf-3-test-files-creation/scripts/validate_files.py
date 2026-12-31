@@ -25,6 +25,8 @@ import re
 import sys
 from collections import Counter
 
+from build_files import ddb_params
+
 ICONS = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
 ICON_SET = set(ICONS)
 VALID_SUBSIDIARY = {"KOR", "MJP", "USA"}
@@ -288,7 +290,7 @@ def validate_input_csv(path, report: Report):
     categories = set()
     subsidiaries = set()
     spec_names_all = set()
-    part_number_types = set()
+    type_brand_pairs = set()  # (part_number_type, brand_name_common)
     spec_units = {}  # spec_name_common -> {spec_unit values seen} (empty counts as a value)
     # spec_name_common -> set of resolved values, or None if not enumerable (formula)
     resolved_values = {}
@@ -376,7 +378,10 @@ def validate_input_csv(path, report: Report):
                     if block is None:
                         report.err(f"Row {i}: irregular icon {icon} not defined in params")
                     elif _RANGE_BLOCK_RE.fullmatch(block):
-                        pass  # irregular [start-end/step]: no XYZ catch-all needed (§10)
+                        report.err(
+                            f"Row {i}: spec_type_{n}=irregular but params for {icon} is a range "
+                            f"({block!r}) — use spec_type=range"
+                        )
                     elif "XYZ=XYZ" not in block and "XYZ" not in [v.strip() for v in block.split(",")]:
                         report.warn(f"Row {i}: irregular params for {icon} has no XYZ=XYZ / XYZ catch-all (§10 convention)")
             n += 1
@@ -483,7 +488,18 @@ def validate_input_csv(path, report: Report):
                             f"in params but not reachable via any part_number_rules branch (§3a/§8)"
                         )
 
-        part_number_types.add(row.get("part_number_type"))
+        type_brand_pairs.add((row.get("part_number_type"), row.get("brand_name_common")))
+
+        # multi-set suffix (0A, 0B, ...) must agree between category and part_number (§2/§3)
+        cat_suffix = re.fullmatch(r"JIR A\d \d{3} (0[A-Z])", row.get("category_name_common") or "")
+        pn_suffix = re.match(r"JIRA-(?:DDB-)?\d+-(0[A-Z])-", row.get("part_number") or "")
+        cat_suffix = cat_suffix.group(1) if cat_suffix else None
+        pn_suffix = pn_suffix.group(1) if pn_suffix else None
+        if cat_suffix != pn_suffix:
+            report.err(
+                f"Row {i}: set suffix mismatch — category_name_common has {cat_suffix}, "
+                f"part_number {row.get('part_number')!r} has {pn_suffix}"
+            )
 
     dupes = [k for k, c in seen_rows.items() if c > 1]
     if dupes:
@@ -506,8 +522,7 @@ def validate_input_csv(path, report: Report):
         "subsidary_cd": next(iter(subsidiaries), None),
         "spec_names": spec_names_all,
         "resolved_values": resolved_values,
-        "part_number_types": part_number_types,
-        "brands": {row.get("brand_name_common") for row in rows},
+        "type_brand_pairs": type_brand_pairs,
         "rows": rows,
     }
 
@@ -566,18 +581,12 @@ def validate_xlsx_pair(spec_path, type_path, input_ctx, report: Report):
         for pair, c in pairs.items():
             if c > 1:
                 report.err(f"TypeMatch: (part_number_type, brand_name_common) {pair} not unique")
-        brands_used = {r.get("brand_name_common") for r in rows}
-        if len(brands_used) > 1:
-            report.err(f"TypeMatch should use one single fixed primary brand per §12, found: {brands_used}")
-        csv_types = input_ctx["part_number_types"]
-        type_types = {r.get("part_number_type") for r in rows}
-        if type_types != csv_types:
-            missing = csv_types - type_types
-            extra = type_types - csv_types
-            if missing:
-                report.err(f"TypeMatch missing part_number_type(s) present in CSV: {missing}")
-            if extra:
-                report.err(f"TypeMatch has part_number_type(s) not present in CSV: {extra}")
+        missing = input_ctx["type_brand_pairs"] - set(pairs)
+        extra = set(pairs) - input_ctx["type_brand_pairs"]
+        if missing:
+            report.err(f"TypeMatch missing (part_number_type, brand_name_common) pair(s) present in CSV (§12): {missing}")
+        if extra:
+            report.err(f"TypeMatch has (part_number_type, brand_name_common) pair(s) not present in CSV (§12): {extra}")
         for r in rows:
             if r.get("category_name_common") != input_ctx["category_name_common"]:
                 report.err(f"TypeMatch row category_name_common mismatch: {r.get('category_name_common')!r}")
@@ -616,7 +625,6 @@ _DISCONTINUED_SOURCE = {
     "brand_name_original": "brand_name_original",
     "brand_name_common": "brand_name_common",
     "subsidary_cd": "subsidary_cd",
-    "discontinued_params": "params",
 }
 
 
@@ -665,6 +673,12 @@ def validate_discontinued(path, gdb_rows, report: Report):
             for col, gdb_col in _DISCONTINUED_SOURCE.items():
                 if row[col] != src.get(gdb_col, ""):
                     report.err(f"Discontinued row {i}: {col} {row[col]!r} != GDB {gdb_col} {src.get(gdb_col, '')!r} for {pn!r}")
+            want = ddb_params(pn, src.get("params", ""))
+            if row["discontinued_params"] != want:
+                report.err(
+                    f"Discontinued row {i}: discontinued_params {row['discontinued_params']!r} should be {want!r} "
+                    f"for {pn!r} (part-number icons only, codes only — §16)"
+                )
 
         recs = []
         empty_seen_at = None
@@ -692,8 +706,12 @@ def validate_discontinued(path, gdb_rows, report: Report):
                 report.err(f"Discontinued row {i}: recommend_part_number_{n} {rpn!r} is a DDB row and must not be recommended")
             if rtype != rec.get("part_number_type", ""):
                 report.err(f"Discontinued row {i}: recommend_part_number_type_{n} {rtype!r} != GDB {rec.get('part_number_type')!r} for {rpn!r}")
-            if rparams != rec.get("params", ""):
-                report.err(f"Discontinued row {i}: recommend_params_{n} {rparams!r} != GDB params {rec.get('params', '')!r} for {rpn!r}")
+            want = ddb_params(rpn, rec.get("params", ""))
+            if rparams != want:
+                report.err(
+                    f"Discontinued row {i}: recommend_params_{n} {rparams!r} should be {want!r} "
+                    f"for {rpn!r} (part-number icons only, codes only — §16)"
+                )
         dup_recs = [p for p, c in Counter(r for r in recs if r).items() if c > 1]
         if dup_recs:
             report.err(f"Discontinued row {i}: recommended part number(s) repeated within the row: {dup_recs}")
