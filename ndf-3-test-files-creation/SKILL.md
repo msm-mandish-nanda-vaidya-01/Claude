@@ -36,13 +36,9 @@ A scripts folder backs this skill so the mechanical, error-prone parts aren't re
 
 ## Workflow
 
-1. **Read both reference files fully first.** Do not rely on memory of the source spreadsheets/docs — rules may have been updated.
+1. **Read all three reference files fully first.** Do not rely on memory of the source spreadsheets/docs — rules may have been updated.
 2. **Get the Jira ticket number, and the user story / description.** Ask for both if not already given — the description informs realistic spec names, category context, brand/part details, and whether a scenario tag applies.
-   - **If the user gives a Jira ticket URL or key**, read it directly rather than asking them to retype the details:
-     - Use any connected Jira/Atlassian tool, whatever its name: e.g. the claude.ai Atlassian connector (`getJiraIssue`, `searchJiraIssuesUsingJql`) or a local Jira MCP server (`jira_get_issue`). Fetch the summary, description, comments, and attachments (the user story or a sample sheet may be attached).
-     - If no Jira tool is connected, try `web_fetch` on the URL once. It usually fails because internal Jira needs a login, so don't retry.
-     - If neither works, ask the user to paste the ticket number plus the story/description text.
-   - **If the user just gives a ticket number** (e.g. "NDFDPAPJ-1761" or just "1761") with no URL, ask for the user story/description separately if they haven't shared it — don't fabricate it.
+   - The user pastes the ticket number and story/description; don't try to fetch the ticket from Jira. If only a ticket number is given (e.g. "NDFDPAPJ-1761" or just "1761"), ask for the story/description — don't fabricate it.
    - From the ticket number, derive per `test_run_conventions.md` §2–4:
      - `category_name_common` = `category_name_original` = `JIR A<first digit> <last 3 digits>` (ticket `1761` → `JIR A1 761`).
      - `part_number_type` per row: `JIRA-01`, `JIRA-02`, ... zero-padded, sequential, never skipping or reusing across tickets.

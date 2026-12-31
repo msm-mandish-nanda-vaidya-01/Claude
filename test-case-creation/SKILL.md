@@ -35,13 +35,7 @@ Never silently fabricate part number values, rule text, or expected results. If 
 
 ## Step 1: Gather ticket context
 
-Collect the three required inputs described above, from the user's message or by asking.
-
-**If the user gives a Jira ticket URL or key**, read it directly rather than asking them to retype it:
-- Use any connected Jira/Atlassian tool, whatever its name: e.g. the claude.ai Atlassian connector (`getJiraIssue`, `searchJiraIssuesUsingJql`) or a local Jira MCP server (`jira_get_issue`). Fetch the summary, description, comments, and attachments (the input sheet may be attached).
-- If no Jira tool is connected, try `web_fetch` on the URL once. It usually fails because internal Jira needs a login, so don't retry.
-- If neither works, ask the user to paste the ticket number and description.
-
+Collect the three required inputs described above from the user's message, or ask for them. The user pastes the ticket number and description; don't try to fetch the ticket from Jira.
 
 1. **Jira ticket number** (e.g. `JIRA-1761`, `NDFDPAPJ-1757`) and **ticket description** — the feature/bug being tested, ideally including:
    - The part number rule(s) involved, written out precisely (e.g. `IF [③=high grade OR ①=rubber seal] Rule 110<=②<=2000`)
